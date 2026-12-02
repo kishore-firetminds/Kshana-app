@@ -116,9 +116,6 @@ npm test
 - `src/store.ts` — Zustand session state
 - `assets/brand` — official KshanaAPI logo and app icon assets
 
-See `docs/backend-frontend-review.md` for the reviewed contracts, upstream
-findings, and validation boundaries.
-
 ## Shared visual theme
 
 Native screens use the approved v2 identity: emerald/forest controls, cool
