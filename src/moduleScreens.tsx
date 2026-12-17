@@ -2,22 +2,24 @@ import React from "react";
 import { View } from "react-native";
 import { WorkspaceScreen } from "./WorkspaceScreen";
 import { useAppStore } from "./store";
-import { canAccess } from "./access";
+import { canAccess, workspacePages, type AccessRule } from "./access";
 import { AccessNotice, l } from "./liveUi";
 import { BrandHeader } from "./figmaComponents";
 import { MobileAnalyticsScreen } from "./MobileAnalyticsScreen";
 
 export const moduleConfig: Record<
   string,
-  { permission?: string; platformOnly?: boolean; title: string; web: string }
+  AccessRule & { title: string; web: string }
 > = {
+  ...workspacePages,
   Templates: {
     permission: "whatsapp_templates.read",
     title: "Message templates",
     web: "/app/templates",
   },
   Flows: {
-    permission: "whatsapp_templates.read",
+    anyPermission: ["whatsapp_templates.read", "automation_flows.read"],
+    capability: "templates",
     title: "WhatsApp Flows",
     web: "/app/flows",
   },
@@ -33,13 +35,14 @@ export const moduleConfig: Record<
   },
   Leads: { permission: "leads.read", title: "Leads", web: "/app/leads" },
   Companies: {
-    permission: "contacts.read",
+    permission: "companies.read",
     title: "Businesses",
     web: "/app/companies",
   },
   Tasks: { permission: "tasks.read", title: "Follow-ups", web: "/app/tasks" },
   Library: {
-    permission: "whatsapp_templates.read",
+    anyPermission: ["settings.read", "whatsapp_templates.read"],
+    capability: "template_library",
     title: "Template library",
     web: "/app/library",
   },
@@ -61,7 +64,7 @@ export const moduleConfig: Record<
   Integrations: {
     permission: "settings.read",
     title: "Integrations",
-    web: "/app/settings",
+    web: "/app/settings?tab=Integrations",
   },
   Developer: {
     permission: "integrations.read",

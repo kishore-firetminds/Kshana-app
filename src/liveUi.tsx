@@ -1,3 +1,4 @@
+import { useLabels } from "./Language";
 import { Text, TextInput } from "./themedText";
 import React from "react";
 import {
@@ -26,6 +27,7 @@ export function Button({
   disabled?: boolean;
   secondary?: boolean;
 }) {
+  const t = useLabels();
   return (
     <Pressable
       accessibilityRole="button"
@@ -39,7 +41,7 @@ export function Button({
       ]}
     >
       <Text style={[l.buttonText, secondary && { color: ui.primary }]}>
-        {title}
+        {t(title)}
       </Text>
     </Pressable>
   );

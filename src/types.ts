@@ -55,7 +55,10 @@ export type TabParamList = {
   Alerts: undefined;
   Profile: undefined;
 };
-export type DrawerParamList = {
+export type DrawerParamList = Record<
+  keyof typeof import("./access").workspacePages,
+  undefined
+> & {
   Main: undefined;
   Contacts: undefined;
   Leads: undefined;

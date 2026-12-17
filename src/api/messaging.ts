@@ -1,4 +1,9 @@
-import type { Message, UploadedFile } from "./types";
+import type {
+  ChannelAccess,
+  Conversation,
+  Message,
+  UploadedFile,
+} from "./types";
 export type Attachment = {
   uri: string;
   name: string;
@@ -104,4 +109,68 @@ function humanMediaName(type: string) {
       : type === "AUDIO"
         ? "Audio"
         : "Attachment";
+}
+
+export function channelAllows(
+  access: ChannelAccess | null,
+  conversation: Conversation,
+  reply = false,
+) {
+  const scope = access?.channels?.[conversation.channelType];
+  if (!scope?.canRead || (reply && !scope.canReply)) return false;
+  const matches = (ids?: string[] | null) =>
+    ids == null ||
+    Boolean(
+      conversation.channelAccountId &&
+      ids.includes(conversation.channelAccountId),
+    );
+  return (
+    matches(scope.accountIds) && (!reply || matches(scope.replyAccountIds))
+  );
+}
+
+export function isCheckout(value?: string | null) {
+  return /^(?:https:\/\/kshanaapi\.com)?\/order-pay\/[a-z0-9_.-]+$/i.test(
+    value?.trim() || "",
+  );
+}
+
+export function preview(value?: string | null, mediaUrl?: string | null) {
+  const text = value?.trim() || "";
+  if (isCheckout(text)) return "Order checkout";
+  const [first, ...rest] = text.split(/\r?\n\s*\r?\n/);
+  return first === mediaUrl ||
+    /^https:\/\/scontent\.whatsapp\.net\/\S+$/i.test(first)
+    ? rest.join("\n\n") || "Photo"
+    : text;
+}
+
+export function forwardable(message: Message) {
+  return (
+    !message.commerce &&
+    !message.reaction &&
+    !message.whatsapp?.templatePresentation &&
+    !isCheckout(message.content) &&
+    message.direction !== "INTERNAL_NOTE" &&
+    message.status?.toLowerCase() !== "failed" &&
+    ["TEXT", "IMAGE", "AUDIO", "VIDEO", "DOCUMENT"].includes(
+      message.messageType,
+    )
+  );
+}
+
+export function listPath(
+  page: number,
+  search: string,
+  status = "ALL",
+  channel = "ALL",
+) {
+  return (
+    "/conversations?page=" +
+    page +
+    "&limit=30&search=" +
+    encodeURIComponent(search.trim()) +
+    (status === "ALL" ? "" : "&status=" + encodeURIComponent(status)) +
+    (channel === "ALL" ? "" : "&channelType=" + encodeURIComponent(channel))
+  );
 }

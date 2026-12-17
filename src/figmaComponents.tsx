@@ -30,6 +30,48 @@ type GlobalSearchResult = {
 
 const searchItems = [
   {
+    title: "Product catalog",
+    route: "Catalog",
+    subtitle: "Products and Meta sync",
+    icon: "package-variant",
+  },
+  {
+    title: "Orders",
+    route: "Orders",
+    subtitle: "Manage customer orders",
+    icon: "shopping-outline",
+  },
+  {
+    title: "WhatsApp calls",
+    route: "Calls",
+    subtitle: "Call history and permissions",
+    icon: "phone-outline",
+  },
+  {
+    title: "AI agents",
+    route: "Agents",
+    subtitle: "Agent settings",
+    icon: "robot-outline",
+  },
+  {
+    title: "Operational alerts",
+    route: "Operations",
+    subtitle: "Monitor incidents",
+    icon: "bell-outline",
+  },
+  {
+    title: "Workspace reports",
+    route: "Reports",
+    subtitle: "Workspace performance",
+    icon: "chart-line",
+  },
+  {
+    title: "Locations",
+    route: "Locations",
+    subtitle: "Manage location pages",
+    icon: "map-marker-outline",
+  },
+  {
     title: "Home dashboard",
     subtitle: "Today's overview and urgent chats",
     route: "Home",

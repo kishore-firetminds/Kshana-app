@@ -1,4 +1,5 @@
-﻿import React, { useEffect, useState } from "react";
+﻿import { useLabels } from "./Language";
+import React, { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
@@ -112,6 +113,7 @@ export function BottomNavigation({
   descriptors,
   navigation,
 }: BottomTabBarProps) {
+  const t = useLabels();
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const position = useSharedValue(state.index);
@@ -205,10 +207,11 @@ export function BottomNavigation({
         {state.routes.map((route, index) => {
           const selected = state.index === index;
           const options = descriptors[route.key].options;
-          const label =
+          const label = t(
             typeof options.tabBarLabel === "string"
               ? options.tabBarLabel
-              : route.name;
+              : route.name,
+          );
           return (
             <Pressable
               key={route.key}
