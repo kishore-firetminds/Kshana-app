@@ -720,3 +720,56 @@ test("embedded viewport hides only the web shell header, reveals fields, and sta
     location: { origin: "https://elsewhere.example" },
   });
 });
+test("mobile drawer and workspace routes use the same plan, platform and role rules", () => {
+  const user = {
+    role: "AGENT",
+    permissions: ["orders.read", "platform.settings.read", "ai_agents.read"],
+    entitlements: { capabilities: ["catalog"] },
+  };
+  assert.equal(canAccessRoute(user, "Catalog"), true);
+  assert.equal(
+    canAccessWorkspacePath(user, "/app/catalog?catalogId=abc"),
+    true,
+  );
+  assert.equal(canAccessWorkspacePath(user, "/app/orders/abc"), false);
+  assert.equal(canAccessRoute(user, "Orders"), false);
+  assert.equal(canAccessRoute(user, "Agents"), false);
+  assert.equal(canAccessRoute(user, "Locations"), false);
+  assert.equal(canAccessWorkspacePath(user, "/app/platform/locations"), false);
+  assert.equal(
+    canAccessWorkspacePath(
+      { ...user, role: "PLATFORM_ADMIN" },
+      "/app/platform/locations",
+    ),
+    true,
+  );
+  assert.equal(
+    canAccessWorkspacePath({ ...user, permissions: [] }, "/app/catalog"),
+    false,
+  );
+  assert.equal(
+    canAccessRoute(
+      {
+        ...user,
+        permissions: ["orders.manage"],
+        entitlements: { capabilities: ["orders"] },
+      },
+      "Orders",
+    ),
+    true,
+  );
+  assert.equal(
+    canAccessRoute(
+      { ...user, role: "OWNER", onboardingProgress: { isComplete: false } },
+      "Onboarding",
+    ),
+    true,
+  );
+  assert.equal(
+    canAccessRoute(
+      { ...user, role: "OWNER", onboardingProgress: { isComplete: true } },
+      "Onboarding",
+    ),
+    false,
+  );
+});

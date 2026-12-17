@@ -1,5 +1,11 @@
 import { ScrollView, KeyboardFrame } from "./KeyboardLayout";
 import { Text, TextInput } from "./themedText";
+import {
+  ConversationCalls,
+  ForwardDialog,
+  CommercePreview,
+  ChatImage,
+} from "./InboxTools";
 import { WorkspaceScreen } from "./WorkspaceScreen";
 import { workspaceUrl } from "./api/workspace";
 import {
@@ -22,11 +28,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import { getTemplateHeaderMedia } from "./api/templatePreview";
+import { channelReplyWindow, latestCustomerMessageAt } from "./api/replyWindow";
 import { BrandHeader, Pill, SearchBox } from "./figmaComponents";
 import { api, SITE_URL } from "./api";
+import { LanguageChoice, useLabels } from "./Language";
 import { MobilePreferences } from "./MobilePreferences";
 import { errorMessage } from "./api/client";
 import {
+  channelAllows,
+  forwardable,
+  listPath,
+  preview,
   Attachment,
   mediaLinks,
   mergeMessages,
@@ -34,6 +47,9 @@ import {
   messagePayload,
 } from "./api/messaging";
 import {
+  ChannelAccess,
+  CommerceCard,
+  ProductCard,
   Campaign,
   Contact,
   Conversation,
@@ -63,7 +79,7 @@ import {
 } from "./liveUi";
 import { ui } from "./figmaTheme";
 import { EmojiPicker } from "./EmojiPicker";
-import { canAccessTab } from "./access";
+import { canAccessTab, canAccessRoute } from "./access";
 import { syncNotificationBadge } from "./mobileServices";
 
 function PageHeader({ navigation }: { navigation: any }) {
@@ -106,6 +122,12 @@ function Pager({
     </View>
   ) : null;
 }
+const channelLabels: Record<string, string> = {
+  ALL: "All channels",
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+  MESSENGER: "Messenger",
+};
 function ConversationRow({
   conversation,
   onPress,
@@ -133,13 +155,16 @@ function ConversationRow({
             )}
           </View>
           <Text style={l.muted}>
+            {channelLabels[conversation.channelType] ||
+              conversation.channelType}{" "}
+            ·{" "}
             {conversation.contact?.whatsappNumber ||
               conversation.contact?.phone}
           </Text>
         </View>
       </View>
       <Text numberOfLines={2} style={l.body}>
-        {conversation.lastMessagePreview || "No messages yet"}
+        {preview(conversation.lastMessagePreview) || "No messages yet"}
       </Text>
       <View style={l.between}>
         <Text style={l.badge}>
@@ -178,6 +203,19 @@ export function FigmaHome({ navigation }: any) {
       >
         <Text style={l.title}>Hello, {user?.fullName.split(" ")[0]}</Text>
         <Text style={l.body}>{user?.organization?.name}</Text>
+        {canAccessRoute(user, "Today") && (
+          <Button
+            title="Today's priorities"
+            secondary
+            onPress={() =>
+              navigation.navigate("WorkspacePage", {
+                path: "/app/dashboard",
+                title: "Dashboard",
+              })
+            }
+          />
+        )}
+
         <ReadOnlyNotice />
         {!can(user, "dashboard.read") ? (
           <AccessNotice />
@@ -243,11 +281,13 @@ export function FigmaHome({ navigation }: any) {
   );
 }
 export function FigmaInbox({ navigation }: any) {
+  const t = useLabels();
   const user = useAppStore((s) => s.user);
   const allowed = can(user, "conversations.read.all", "conversations.read.own");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
+  const [channel, setChannel] = useState("ALL");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   useEffect(() => {
@@ -258,9 +298,7 @@ export function FigmaInbox({ navigation }: any) {
     return () => clearTimeout(timer);
   }, [query]);
   const resource = useResource<Paginated<Conversation>>(
-    allowed
-      ? `/conversations?page=${page}&limit=30&search=${encodeURIComponent(search)}${status === "ALL" ? "" : `&status=${status}`}`
-      : null,
+    allowed ? listPath(page, search, status, channel) : null,
     15000,
   );
   return (
@@ -277,7 +315,7 @@ export function FigmaInbox({ navigation }: any) {
         }
       >
         <View style={l.between}>
-          <Text style={l.title}>Inbox</Text>
+          <Text style={l.title}>{t("Inbox")}</Text>
           {canMutate(user, "conversations.send") &&
             can(user, "contacts.read") && (
               <Button
@@ -298,10 +336,46 @@ export function FigmaInbox({ navigation }: any) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8 }}
             >
+              {Object.entries(channelLabels).map(([key, label]) => (
+                <Pill
+                  key={key}
+                  text={t(label)}
+                  active={channel === key}
+                  onPress={() => {
+                    setChannel(key);
+                    setPage(1);
+                  }}
+                />
+              ))}
+            </ScrollView>
+            {channel !== "ALL" || status !== "ALL" || query ? (
+              <Pressable
+                accessibilityRole="button"
+                style={l.between}
+                onPress={() => {
+                  setChannel("ALL");
+                  setStatus("ALL");
+                  setQuery("");
+                  setSearch("");
+                  setPage(1);
+                }}
+              >
+                <Text style={l.muted}>
+                  {resource.data?.meta.total ?? "…"} matches
+                </Text>
+                <Text style={l.label}>{t("Clear filters")}</Text>
+              </Pressable>
+            ) : null}
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
               {["ALL", "OPEN", "PENDING", "RESOLVED", "CLOSED"].map((value) => (
                 <Pill
                   key={value}
-                  text={humanize(value)}
+                  text={t(humanize(value))}
                   active={status === value}
                   onPress={() => {
                     setStatus(value);
@@ -441,7 +515,25 @@ export function FigmaConversation({ navigation, route }: any) {
     allowed ? `/conversations/${encodeURIComponent(id)}` : null,
     8000,
   );
+  const permissions = useResource<ChannelAccess>(
+    allowed ? "/integrations/channels/my-access" : null,
+    15000,
+  );
   const conversation = resource.data;
+  const canReply = Boolean(
+    conversation &&
+    !permissions.error &&
+    channelAllows(permissions.data, conversation, true),
+  );
+  const [forward, setForward] = useState<Message | null>(null);
+  const openWorkspace = (path: string, title: string) =>
+    navigation.navigate("WorkspacePage", { path, title });
+  const openTools = () =>
+    openWorkspace(
+      "/app/inbox?conversation=" + encodeURIComponent(id),
+      "Inbox tools",
+    );
+
   const [text, setText] = useState("");
   const [note, setNote] = useState(false);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
@@ -496,17 +588,35 @@ export function FigmaConversation({ navigation, route }: any) {
     scrollToBottom.current = !route.params.messageId;
     positions.current.clear();
     dragging.current = false;
+    setForward(null);
     setReplyingTo(null);
     setReactionTarget(null);
     setEmojiOpen(false);
   }, [id]);
-  const messages = mergeMessages(older, conversation?.messages || []);
+  const messages = conversation
+    ? mergeMessages(older, conversation.messages || [])
+    : [];
   const timeline = messageTimeline(messages);
   const optedOut =
     conversation?.channelType === "WHATSAPP" &&
     conversation.contact?.whatsappConsentStatus === "OPTED_OUT";
+  const lastInbound = latestCustomerMessageAt(
+    conversation?.lastInboundAt,
+    messages.map((m) => ({
+      inbound: m.direction === "INCOMING",
+      sentAt: m.sentAt,
+      createdAt: m.createdAt,
+    })),
+  );
+  const replyWindow = channelReplyWindow(
+    conversation?.channelType,
+    lastInbound,
+    Date.now(),
+  );
+  const canSend =
+    canReply && !optedOut && canMutate(user, "conversations.send");
   const writable =
-    (!optedOut || note) &&
+    (note || (canSend && replyWindow.open)) &&
     canMutate(
       user,
       note ? "conversations.internal_note" : "conversations.send",
@@ -663,7 +773,12 @@ export function FigmaConversation({ navigation, route }: any) {
       setBusy(false);
     }
   };
-  if (!allowed)
+  if (
+    !allowed ||
+    (conversation &&
+      permissions.data &&
+      !channelAllows(permissions.data, conversation))
+  )
     return (
       <View style={l.page}>
         <SafeAreaView edges={["top"]}>
@@ -705,6 +820,33 @@ export function FigmaConversation({ navigation, route }: any) {
                 : "Loading…"}
             </Text>
           </View>
+          {conversation?.channelType === "WHATSAPP" &&
+            canAccessRoute(user, "Calls") && (
+              <ConversationCalls
+                key={id}
+                id={id}
+                onOpen={() =>
+                  openWorkspace(
+                    "/app/calls?conversationId=" + encodeURIComponent(id),
+                    "WhatsApp calls",
+                  )
+                }
+              />
+            )}
+          {conversation && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Inbox tools, products and call history"
+              onPress={openTools}
+              style={{ padding: 8 }}
+            >
+              <MaterialCommunityIcons
+                name="tools"
+                size={22}
+                color={ui.primary}
+              />
+            </Pressable>
+          )}
           <Pressable
             disabled={!conversation}
             accessibilityLabel="Conversation options"
@@ -806,6 +948,23 @@ export function FigmaConversation({ navigation, route }: any) {
             <MessageBubble
               message={message}
               onReload={resource.refresh}
+              onForward={
+                canSend && !note && !busy && forwardable(message)
+                  ? () => setForward(message)
+                  : undefined
+              }
+              onOrder={
+                canAccessRoute(user, "Orders")
+                  ? (orderId) =>
+                      openWorkspace(
+                        "/app/orders/" + encodeURIComponent(orderId),
+                        "Order details",
+                      )
+                  : undefined
+              }
+              onProducts={
+                canAccessRoute(user, "Catalog") ? openTools : undefined
+              }
               onReply={
                 writable &&
                 !busy &&
@@ -847,6 +1006,23 @@ export function FigmaConversation({ navigation, route }: any) {
       <SafeAreaView edges={["bottom"]} style={{ backgroundColor: ui.white }}>
         <View style={{ padding: 12, gap: 10 }}>
           <ReadOnlyNotice />
+          {conversation && canSend && !note && (
+            <Text style={replyWindow.closingSoon ? l.error : l.muted}>
+              {replyWindow.label}
+            </Text>
+          )}
+          {permissions.error && (
+            <Button
+              title="Retry channel access"
+              secondary
+              onPress={permissions.refresh}
+            />
+          )}
+          {conversation && permissions.data && !canReply && !note && (
+            <Text style={l.muted}>
+              View only. You cannot reply on this account.
+            </Text>
+          )}
           {optedOut && !note && (
             <Text style={l.error}>
               This contact has opted out of WhatsApp messages. Internal notes
@@ -890,7 +1066,8 @@ export function FigmaConversation({ navigation, route }: any) {
                 />
               </View>
               <Text numberOfLines={2} style={l.body}>
-                {replyingTo.content || humanize(replyingTo.messageType)}
+                {preview(replyingTo.content, replyingTo.mediaUrl) ||
+                  humanize(replyingTo.messageType)}
               </Text>
             </View>
           )}
@@ -963,7 +1140,9 @@ export function FigmaConversation({ navigation, route }: any) {
                   ? note
                     ? "Write an internal note…"
                     : "Type a message…"
-                  : "Replies are unavailable for this account"
+                  : canSend && !note && !replyWindow.open
+                    ? "Reply window closed"
+                    : "Replies are unavailable for this account"
               }
               placeholderTextColor={ui.muted}
             />
@@ -979,6 +1158,8 @@ export function FigmaConversation({ navigation, route }: any) {
             />
           </View>
           {!note &&
+            canReply &&
+            conversation?.channelType === "WHATSAPP" &&
             canMutate(user, "conversations.send") &&
             can(user, "whatsapp_templates.read") && (
               <Button
@@ -1015,8 +1196,17 @@ export function FigmaConversation({ navigation, route }: any) {
           };
         }}
       />
+      {forward && canSend && !note && permissions.data && (
+        <ForwardDialog
+          key={id}
+          sourceId={id}
+          message={forward}
+          access={permissions.data}
+          close={() => setForward(null)}
+        />
+      )}
       <Modal
-        visible={templatesOpen}
+        visible={templatesOpen && canSend && !note && !!conversation}
         animationType="slide"
         onRequestClose={() => setTemplatesOpen(false)}
       >
@@ -1056,6 +1246,9 @@ export function FigmaConversation({ navigation, route }: any) {
 function MessageBubble({
   message,
   onReload,
+  onForward,
+  onOrder,
+  onProducts,
   onReply,
   onReact,
   onJump,
@@ -1063,14 +1256,34 @@ function MessageBubble({
 }: {
   message: Message;
   onReload: () => void;
+  onForward?: () => void;
+  onOrder?: (id: string) => void;
+  onProducts?: () => void;
   onReply?: () => void;
   onReact?: () => void;
   onJump: (id: string) => void;
   reactions?: string[];
 }) {
+  const t = useLabels();
   const outgoing = message.direction === "OUTGOING";
   const note = message.direction === "INTERNAL_NOTE";
-  const links = mediaLinks(message);
+  const card = message.commerce;
+  const template = message.whatsapp?.templatePresentation;
+  const body = preview(
+    template?.body || message.content || message.whatsapp?.templatePreview,
+    message.mediaUrl,
+  );
+  const links = card ? [] : mediaLinks(message);
+  const image =
+    links[0] &&
+    (message.messageType === "IMAGE" ||
+      message.messageType === "STICKER" ||
+      message.attachments?.[0]?.mimeType?.startsWith("image/") ||
+      Boolean(message.whatsapp?.templatePresentation && message.mediaUrl) ||
+      (message.whatsapp && /\.(png|jpe?g|webp)(\?|$)/i.test(links[0].url)))
+      ? links[0]
+      : null;
+  const ink = outgoing && !card ? { color: "white" } : undefined;
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [message.mediaUrl]);
   return (
@@ -1078,6 +1291,7 @@ function MessageBubble({
       style={{
         alignSelf: note ? "stretch" : outgoing ? "flex-end" : "flex-start",
         maxWidth: note ? "100%" : "90%",
+        width: card || image ? 320 : undefined,
         gap: 4,
       }}
     >
@@ -1085,11 +1299,13 @@ function MessageBubble({
         style={[
           l.card,
           {
-            backgroundColor: note
-              ? ui.accent
-              : outgoing
-                ? ui.primary
-                : ui.white,
+            backgroundColor: card
+              ? ui.bg
+              : note
+                ? ui.accent
+                : outgoing
+                  ? ui.primary
+                  : ui.white,
           },
         ]}
       >
@@ -1106,30 +1322,67 @@ function MessageBubble({
               borderRadius: 8,
             }}
           >
-            <Text style={l.label}>Reply</Text>
+            <Text style={l.label}>{t("Reply")}</Text>
             <Text numberOfLines={3} style={l.body}>
-              {message.replyTo.content || "Attachment"}
+              {preview(message.replyTo.content) || "Attachment"}
             </Text>
           </Pressable>
         )}
         {note && <Text style={l.badge}>INTERNAL NOTE</Text>}
-        {Boolean(message.content) && (
-          <Text selectable style={[l.body, outgoing && { color: "white" }]}>
-            {message.content}
-          </Text>
-        )}
-        {message.messageType === "IMAGE" && links[0] && !imageFailed && (
-          <Image
-            source={{ uri: links[0].url }}
-            style={{
-              width: "100%",
-              maxWidth: 230,
-              height: 180,
-              borderRadius: 10,
-            }}
-            resizeMode="contain"
-            onError={() => setImageFailed(true)}
+        {message.forwardedFrom && <Text style={[l.muted, ink]}>Forwarded</Text>}
+        {card ? (
+          <CommercePreview
+            card={card}
+            onOrder={onOrder}
+            onProducts={onProducts}
           />
+        ) : (
+          <>
+            {image && !imageFailed && (
+              <ChatImage
+                key={image.url}
+                url={image.url}
+                label={image.name}
+                onFailure={() => setImageFailed(true)}
+              />
+            )}
+            {!!template?.header &&
+              template.header !== message.mediaUrl &&
+              !/^https:\/\/scontent\.whatsapp\.net\//.test(template.header) && (
+                <Text style={[l.heading, ink]}>{template.header}</Text>
+              )}
+            {!!body &&
+              !(image && body === "Photo" && message.content !== "Photo") && (
+                <Text selectable style={[l.body, ink]}>
+                  {body}
+                </Text>
+              )}
+            {!!template?.footer && (
+              <Text style={[l.muted, ink]}>{template.footer}</Text>
+            )}
+            {template?.actions?.map((action, index) => (
+              <View
+                key={index}
+                style={[
+                  l.row,
+                  { paddingTop: 8, borderTopWidth: 1, borderColor: ui.line },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={
+                    action.type === "URL"
+                      ? "open-in-new"
+                      : action.type === "PHONE_NUMBER"
+                        ? "phone"
+                        : "reply"
+                  }
+                  size={16}
+                  color={outgoing ? "white" : ui.primary}
+                />
+                <Text style={[l.label, ink, { flex: 1 }]}>{action.label}</Text>
+              </View>
+            ))}
+          </>
         )}
         {imageFailed && (
           <Button
@@ -1141,26 +1394,28 @@ function MessageBubble({
             }}
           />
         )}
-        {links.map((link) => (
-          <Pressable
-            key={link.url}
-            accessibilityRole="link"
-            onPress={() => openUrl(link.url)}
-          >
-            <Text
-              style={[
-                l.body,
-                {
-                  color: outgoing ? "white" : ui.primary,
-                  textDecorationLine: "underline",
-                },
-              ]}
+        {links
+          .filter((link) => link !== image || imageFailed)
+          .map((link) => (
+            <Pressable
+              key={link.url}
+              accessibilityRole="link"
+              onPress={() => openUrl(link.url)}
             >
-              {link.name}
-            </Text>
-          </Pressable>
-        ))}
-        {!message.content && links.length === 0 && (
+              <Text
+                style={[
+                  l.body,
+                  {
+                    color: outgoing ? "white" : ui.primary,
+                    textDecorationLine: "underline",
+                  },
+                ]}
+              >
+                {link.name}
+              </Text>
+            </Pressable>
+          ))}
+        {!body && !card && !template && links.length === 0 && (
           <Text style={[l.body, outgoing && { color: "white" }]}>
             {humanize(message.messageType)} message
           </Text>
@@ -1175,8 +1430,22 @@ function MessageBubble({
           ))}
         </View>
       )}
-      {(onReply || onReact) && (
-        <View style={l.row}>
+      {(onReply || onReact || onForward) && (
+        <View style={[l.row, { flexWrap: "wrap" }]}>
+          {onForward && (
+            <Pressable
+              accessibilityLabel="Forward message"
+              accessibilityRole="button"
+              style={{ padding: 10 }}
+              onPress={onForward}
+            >
+              <MaterialCommunityIcons
+                name="share-outline"
+                size={21}
+                color={ui.primary}
+              />
+            </Pressable>
+          )}
           {onReply && (
             <Pressable
               accessibilityRole="button"
@@ -1184,7 +1453,7 @@ function MessageBubble({
               onPress={onReply}
               style={{ padding: 10 }}
             >
-              <Text style={l.label}>Reply</Text>
+              <Text style={l.label}>{t("Reply")}</Text>
             </Pressable>
           )}
           {onReact && (
@@ -1194,7 +1463,7 @@ function MessageBubble({
               onPress={onReact}
               style={{ padding: 10 }}
             >
-              <Text style={l.label}>React</Text>
+              <Text style={l.label}>{t("React")}</Text>
             </Pressable>
           )}
         </View>
@@ -1224,12 +1493,15 @@ function TemplatePicker({
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const header = selected ? getTemplateHeaderMedia(selected) : undefined;
+  const needsImage =
+    header?.kind === "IMAGE" && !header.deliveryUrl?.startsWith("https://");
   const body = selected?.bodyText || selected?.body || "";
   const parameters = [
     ...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map((match) => match[1])),
   ].sort((a, b) => Number(a) - Number(b));
   const send = async () => {
-    if (!selected || lock.current) return;
+    if (!selected || lock.current || needsImage) return;
     lock.current = true;
     setBusy(true);
     setFailure(null);
@@ -1277,6 +1549,7 @@ function TemplatePicker({
               key={template.id}
               disabled={busy}
               onPress={() => {
+                setFailure(null);
                 setSelected(template);
                 setValues({});
               }}
@@ -1290,6 +1563,42 @@ function TemplatePicker({
               <Text style={l.muted}>{humanize(template.category)}</Text>
             </Pressable>
           ))}
+        {selected && (
+          <View style={l.card}>
+            <Text style={l.label}>Message preview</Text>
+            {header?.kind === "IMAGE" && header.url && (
+              <ChatImage
+                key={header.url}
+                label={header.name || selected.name}
+                url={
+                  header.url.startsWith("/")
+                    ? SITE_URL + header.url
+                    : header.url
+                }
+              />
+            )}
+            {!!header && header.kind !== "IMAGE" && (
+              <Text style={l.muted}>
+                {header.name || humanize(header.kind)}
+              </Text>
+            )}
+            <Text style={l.body}>
+              {body.replace(
+                /\{\{(\d+)\}\}/g,
+                (token, key) => values[key]?.trim() || token,
+              )}
+            </Text>
+            {!!selected.footerText && (
+              <Text style={l.muted}>{selected.footerText}</Text>
+            )}
+            {needsImage && (
+              <Text style={l.error}>
+                Attach delivery artwork in Message Templates before sending. The
+                sample image cannot be used for delivery.
+              </Text>
+            )}
+          </View>
+        )}
         {parameters.map((key) => (
           <Field
             key={key}
@@ -1305,7 +1614,10 @@ function TemplatePicker({
         <Button
           title={busy ? "Sending…" : "Send template"}
           disabled={
-            !selected || busy || parameters.some((key) => !values[key]?.trim())
+            !selected ||
+            needsImage ||
+            busy ||
+            parameters.some((key) => !values[key]?.trim())
           }
           onPress={send}
         />
@@ -1621,6 +1933,7 @@ export function FigmaProfile({ navigation }: any) {
             })
           }
         />
+        <LanguageChoice />
         <MobilePreferences />
         <Button
           title="Sign out"

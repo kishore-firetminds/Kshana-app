@@ -56,13 +56,25 @@ configured API URL.
 
 ## Connected features
 
-- Inbox: server search, status filters, pagination, unread counts, assignments,
+- Inbox combines search, channel and status filters, pagination, unread counts, assignments,
   new conversations from contacts with WhatsApp numbers, and conversation history.
 - Messaging: text, internal notes, photo/document upload, signed attachment links,
   delivery status, approved active templates with parameters, status changes,
   and self-assignment. Failed sends retain the draft; sends are not automatically
   retried on network errors. Check conversation history before manually retrying
   an ambiguous timeout.
+- Tap an inbox photo to enlarge it. Templates show the delivery artwork, body,
+  footer and action labels. The sender sees these labels as a preview. Forwarding
+  requires selecting another eligible conversation and confirming the recipient.
+- Use the phone icon in a WhatsApp chat to review recent calls. The tools icon
+  opens the same conversation in the authenticated workspace for product sharing,
+  orders, stickers and advanced messaging. Product cards scroll horizontally.
+- Commerce opens the workspace catalog, Meta sync, orders and customer invoices
+  according to account access. Platform tools include location management,
+  calling, workspace administration and sticker management.
+- Choose English, Hindi or Telugu in Profile. This device saves the choice for
+  each user. It applies to navigation, selected native controls and embedded
+  workspace pages. Customer content stays in its original language.
 - Dashboard, notifications, and profile read live API data. Alerts include
   page search, all/unread filtering, detail links, individual/all read actions,
   pagination, and foreground refresh. Profile name can be updated natively.
@@ -72,7 +84,7 @@ configured API URL.
   creation/canvas/publishing/run history. These are embedded web workflows.
 - The hamburger menu also exposes contacts, leads, businesses, follow-ups,
   template library, quick replies, reports, team, integrations/developer tools,
-  billing, usage, Meta payments, settings, and support, subject to permissions.
+  settings, and support, subject to permissions. Mobile purchase restrictions still apply.
 - Embedded screens share the signed-in session. A native HTTPS request obtains
   and overwrites HttpOnly session cookies and synchronizes the refreshed access
   token before the WebView loads. Credentials never enter URLs or injected scripts.

@@ -28,6 +28,8 @@ const compile = (path, mocks) => {
         return 1;
       },
       URL,
+      setTimeout,
+      clearTimeout,
     },
   );
   return exports;
@@ -37,7 +39,7 @@ const routing = compile("src/notificationRouting.ts", {});
 const msg = (id, extra = {}) => ({
   id,
   content: id,
-  createdAt: "2026-09-09T00:00:00Z",
+  createdAt: new Date(Date.now() - 60000).toISOString(),
   direction: "INCOMING",
   messageType: "TEXT",
   senderType: "contact",
@@ -87,6 +89,12 @@ async function harness(data, params = { id: "chat" }, pages = []) {
     "./KeyboardLayout": { ScrollView: Scroll, KeyboardFrame: "KeyboardFrame" },
     "./themedText": { Text: "Text", TextInput: "TextInput" },
     "./WorkspaceScreen": {},
+    "./InboxTools": {
+      ConversationCalls: "ConversationCalls",
+      ForwardDialog: "ForwardDialog",
+      ChatImage: "ChatImage",
+      CommercePreview: "CommercePreview",
+    },
     "./api/workspace": {},
     "./notificationRouting": routing,
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
@@ -107,20 +115,32 @@ async function harness(data, params = { id: "chat" }, pages = []) {
       },
     },
     "./MobilePreferences": {},
+    "./Language": { useLabels: () => (value) => value },
     "./api/client": { errorMessage: (error) => String(error) },
     "./api/messaging": messaging,
+    "./api/templatePreview": compile("src/api/templatePreview.ts", {}),
+    "./api/replyWindow": compile("src/api/replyWindow.ts", {}),
     "./api/types": {
       can: () => true,
       canMutate: () => true,
       contactName: () => "Demo",
       humanize: (value) => value,
     },
-    "./access": { canAccessTab: () => true },
+    "./access": { canAccessTab: () => true, canAccessRoute: () => false },
     "./mobileServices": { syncNotificationBadge: async () => {} },
     "./store": {
       useAppStore: (selector) => selector({ user: { id: "user" } }),
     },
-    "./useResource": { useResource: () => resource },
+    "./useResource": {
+      useResource: (path) =>
+        path === "/integrations/channels/my-access"
+          ? {
+              data: {
+                channels: { WHATSAPP: { canRead: true, canReply: true } },
+              },
+            }
+          : resource,
+    },
     "./liveUi": { ...liveUi, l: {}, dateLabel: (value) => value },
     "./figmaTheme": { ui },
     "./EmojiPicker": { EmojiPicker: "EmojiPicker" },
@@ -287,4 +307,212 @@ test("emoji catalog preserves web search names and complete skin-tone sequences"
   assert.equal(thumbs.emoji, String.fromCodePoint(0x1f44d));
   assert.equal(thumbs.variations[4], String.fromCodePoint(0x1f44d, 0x1f3ff));
   assert.ok(emojis.length > 1800);
+});
+test("account-level access separates view-only, reply and denied conversations", () => {
+  const access = {
+    channels: {
+      INSTAGRAM: {
+        canRead: true,
+        canReply: true,
+        accountIds: ["a", "b"],
+        replyAccountIds: ["b"],
+      },
+    },
+  };
+  const chat = { channelType: "INSTAGRAM", channelAccountId: "a" };
+  assert.equal(messaging.channelAllows(access, chat), true);
+  assert.equal(messaging.channelAllows(access, chat, true), false);
+  assert.equal(
+    messaging.channelAllows(access, { ...chat, channelAccountId: "b" }, true),
+    true,
+  );
+  assert.equal(
+    messaging.channelAllows(access, { ...chat, channelAccountId: "c" }),
+    false,
+  );
+  assert.equal(messaging.channelAllows(null, chat, true), false);
+  assert.equal(
+    messaging.channelAllows(access, { ...chat, channelAccountId: null }, true),
+    false,
+  );
+});
+test("channel, search and status filters combine and reset cleanly", () => {
+  assert.equal(
+    messaging.listPath(2, " a&b ", "OPEN", "MESSENGER"),
+    "/conversations?page=2&limit=30&search=a%26b&status=OPEN&channelType=MESSENGER",
+  );
+  assert.equal(
+    messaging.listPath(1, ""),
+    "/conversations?page=1&limit=30&search=",
+  );
+});
+test("only eligible messages are forwarded", () => {
+  for (const messageType of ["TEXT", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT"])
+    assert.equal(messaging.forwardable(msg("x", { messageType })), true);
+  for (const props of [
+    { messageType: "TEMPLATE" },
+    { reaction: {} },
+    { status: "FAILED" },
+    { direction: "INTERNAL_NOTE" },
+    { commerce: { kind: "PRODUCT" } },
+    { content: "https://kshanaapi.com/order-pay/abcd" },
+  ])
+    assert.equal(messaging.forwardable(msg("x", props)), false);
+});
+test("template previews keep captions and hide signed media and checkout tokens", () => {
+  assert.equal(
+    messaging.preview("https://scontent.whatsapp.net/image?sig=abc\n\nHello!"),
+    "Hello!",
+  );
+  assert.equal(
+    messaging.preview("https://kshanaapi.com/order-pay/a_b.123"),
+    "Order checkout",
+  );
+  assert.equal(
+    messaging.preview("https://example.org/file"),
+    "https://example.org/file",
+  );
+});
+test("closed reply windows keep template guidance specific to WhatsApp", () => {
+  const { channelReplyWindow } = compile("src/api/replyWindow.ts", {});
+  const now = Date.parse("2026-12-18T10:00:00Z");
+  assert.equal(
+    channelReplyWindow("WHATSAPP", "2026-12-17T10:00:00Z", now).open,
+    false,
+  );
+  assert.equal(
+    channelReplyWindow("WHATSAPP", "2026-12-17T10:01:00Z", now).closingSoon,
+    true,
+  );
+  assert.match(
+    channelReplyWindow("WHATSAPP", null, now).label,
+    /Template required/,
+  );
+  assert.doesNotMatch(
+    channelReplyWindow("MESSENGER", null, now).label,
+    /Template/,
+  );
+});
+test("an example template image is separate from the delivery artwork", () => {
+  const { getTemplateHeaderMedia } = compile("src/api/templatePreview.ts", {});
+  const template = {
+    headerType: "IMAGE",
+    samplePayload: {
+      components: [
+        { type: "HEADER", example: { header_handle: ["/sample.jpg"] } },
+      ],
+    },
+  };
+  assert.equal(getTemplateHeaderMedia(template).url, "/sample.jpg");
+  assert.equal(getTemplateHeaderMedia(template).deliveryUrl, undefined);
+  template.samplePayload.composer = { mediaUrl: "/actual.jpg" };
+  assert.equal(getTemplateHeaderMedia(template).url, "/actual.jpg");
+});
+function toolHarness(items = [], posts = []) {
+  return compile("src/InboxTools.tsx", {
+    react: React,
+    "react-native": {
+      Modal: "Modal",
+      View: "View",
+      Pressable: "Pressable",
+      Image: "Image",
+      ScrollView: "ScrollView",
+      Alert: { alert: () => {} },
+    },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "@expo/vector-icons": { MaterialCommunityIcons: "Icon" },
+    "./themedText": { Text: "Text" },
+    "./figmaTheme": { ui: {} },
+    "./liveUi": { Button: "Button", Feedback: "Feedback", l: {} },
+    "./figmaComponents": { SearchBox: "SearchBox" },
+    "./api": {
+      api: {
+        post: async (path, data) => {
+          posts.push([path, data.targetConversationId]);
+        },
+      },
+    },
+    "./api/client": { errorMessage: String },
+    "./api/types": { contactName: (c) => c.firstName, humanize: String },
+    "./api/messaging": messaging,
+    "./useResource": {
+      useResource: () => ({ data: { items, meta: { totalPages: 1 } } }),
+    },
+  });
+}
+test("forward dialog excludes the source, view-only and opted-out chats, and sends once after confirmation", async () => {
+  const posts = [];
+  const items = ["source", "readonly", "optedout", "target"].map((id) => ({
+    id,
+    channelType: "WHATSAPP",
+    channelAccountId: id,
+    contact: {
+      firstName: id,
+      whatsappConsentStatus: id === "optedout" ? "OPTED_OUT" : "OPTED_IN",
+    },
+  }));
+  const { ForwardDialog } = toolHarness(items, posts);
+  const access = {
+    channels: {
+      WHATSAPP: {
+        canRead: true,
+        canReply: true,
+        accountIds: null,
+        replyAccountIds: ["source", "target", "optedout"],
+      },
+    },
+  };
+  let view;
+  await act(async () => {
+    view = create(
+      React.createElement(ForwardDialog, {
+        sourceId: "source",
+        message: msg("m1"),
+        access,
+        close: () => {},
+      }),
+    );
+  });
+  const targets = view.root.findAllByProps({ accessibilityRole: "radio" });
+  assert.equal(targets.length, 1);
+  await act(async () => targets[0].props.onPress());
+  assert.equal(posts.length, 0);
+  const confirm = view.root.findByProps({ title: "Forward to target" });
+  await act(async () =>
+    Promise.all([confirm.props.onPress(), confirm.props.onPress()]),
+  );
+  assert.deepEqual(posts, [
+    ["/conversations/source/messages/m1/forward", "target"],
+  ]);
+  await act(async () => view.unmount());
+});
+test("catalog shows two product images in a horizontal list and order action opens the right ID", async () => {
+  const { CommercePreview } = toolHarness();
+  let view, opened;
+  const products = ["one", "two"].map((title) => ({
+    title,
+    imageUrl: "https://example.org/" + title + ".jpg",
+  }));
+  await act(async () => {
+    view = create(
+      React.createElement(CommercePreview, {
+        card: { kind: "CATALOG", title: "Items", products },
+      }),
+    );
+  });
+  assert.equal(view.root.findByType("ScrollView").props.horizontal, true);
+  assert.equal(view.root.findAllByType("Image").length, 2);
+  await act(async () =>
+    view.update(
+      React.createElement(CommercePreview, {
+        card: { kind: "CHECKOUT", orderId: "order1", title: "Order" },
+        onOrder: (id) => {
+          opened = id;
+        },
+      }),
+    ),
+  );
+  view.root.findByProps({ title: "View order" }).props.onPress();
+  assert.equal(opened, "order1");
+  await act(async () => view.unmount());
 });

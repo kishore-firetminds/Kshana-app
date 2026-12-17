@@ -1,4 +1,5 @@
-﻿import { BottomNavigation } from "./BottomNavigation";
+﻿import { LanguageProvider, useLabels } from "./Language";
+import { BottomNavigation } from "./BottomNavigation";
 import { Text } from "./themedText";
 import { WorkspacePage } from "./WorkspaceScreen";
 import React, { useEffect, useState } from "react";
@@ -24,6 +25,13 @@ import {
   DrawerContentComponentProps,
 } from "@react-navigation/drawer";
 import {
+  Phone,
+  Package,
+  ShoppingBag,
+  Bot,
+  Activity,
+  Sticker,
+  MapPin,
   BarChart3,
   Bell,
   CircleHelp,
@@ -184,10 +192,14 @@ const groups = [
   [
     "MESSAGING",
     [
+      ["Onboarding", "Business setup", ShieldCheck],
+      ["Calls", "WhatsApp calls", Phone],
+      ["Agents", "AI agents", Bot],
       ["Templates", "Message Templates", FileText],
       ["Flows", "WhatsApp Flows", Waypoints],
       ["Automations", "Automations", Zap],
       ["Library", "Template Library", FileText],
+      ["BrandStickers", "Brand stickers", Sticker],
       ["QuickReplies", "Quick Replies", Send],
     ],
   ],
@@ -201,8 +213,18 @@ const groups = [
     ],
   ],
   [
+    "COMMERCE",
+    [
+      ["Catalog", "Product catalog", Package],
+      ["Orders", "Orders", ShoppingBag],
+      ["Invoices", "Customer invoices", ReceiptIndianRupee],
+    ],
+  ],
+  [
     "MANAGEMENT",
     [
+      ["Reports", "Workspace reports", BarChart3],
+      ["Operations", "Operational alerts", Activity],
       ["Analytics", "Analytics", BarChart3],
       ["Team", "Team Management", Users],
       ["Integrations", "Integrations", LayoutGrid],
@@ -221,6 +243,14 @@ const groups = [
   [
     "PLATFORM",
     [
+      ["PlatformCalling", "Calling settings", Phone],
+      ["PlatformPlans", "AI plans", LayoutGrid],
+      ["Stickers", "Sticker catalog", Sticker],
+      ["Locations", "Locations", MapPin],
+      ["PlatformOps", "Platform operations", Activity],
+      ["PlatformAccess", "Role access", ShieldCheck],
+      ["PlatformUsers", "Platform users", Users],
+      ["AdminSettings", "Admin settings", Settings],
       ["IndustryCatalog", "Industry Catalog", LibraryBig],
       ["PlatformAdmin", "Platform Admin", ShieldCheck],
       ["AuditLogs", "Audit Logs", ScrollText],
@@ -235,6 +265,7 @@ const groups = [
   ],
 ] as const;
 function AppDrawer(p: DrawerContentComponentProps) {
+  const t = useLabels();
   const logout = useAppStore((x) => x.logout);
   const user = useAppStore((x) => x.user);
   const workspace = useAppStore((x) => x.workspace);
@@ -262,7 +293,7 @@ function AppDrawer(p: DrawerContentComponentProps) {
             onPress={() => p.navigation.navigate("Main", { screen: "Home" })}
           >
             <Home color={ui.primary} size={20} />
-            <Text style={n.activeText}>Dashboard</Text>
+            <Text style={n.activeText}>{t("Dashboard")}</Text>
           </Pressable>
         )}
         {groups.map(([group, items]) => {
@@ -272,7 +303,7 @@ function AppDrawer(p: DrawerContentComponentProps) {
           if (visible.length === 0) return null;
           return (
             <View key={group}>
-              <Text style={n.group}>{group}</Text>
+              <Text style={n.group}>{t(group)}</Text>
               {visible.map(([key, label, Icon]) => (
                 <Pressable
                   key={key}
@@ -291,7 +322,7 @@ function AppDrawer(p: DrawerContentComponentProps) {
                         : n.drawerText
                     }
                   >
-                    {label}
+                    {t(label)}
                   </Text>
                 </Pressable>
               ))}
@@ -370,31 +401,35 @@ export function AppNavigation() {
       </View>
     );
   return (
-    <NavigationContainer
-      ref={navigationRef}
-      theme={theme}
-      onReady={() => {
-        setNavigationReady(true);
-        trackScreen();
-      }}
-      onStateChange={trackScreen}
-    >
-      <MobileLifecycle
-        navigationReady={navigationReady}
-        onOpenNotification={openPushNotification}
-      />
-      {auth ? <MobileAnalyticsConsent /> : null}
-      <Root.Navigator screenOptions={{ headerShown: false, animation: "fade" }}>
-        {auth ? (
-          <>
-            <Root.Screen name="App" component={DrawerNav} />
-            <Root.Screen name="WorkspacePage" component={WorkspacePage} />
-          </>
-        ) : (
-          <Root.Screen name="Login" component={FigmaLogin} />
-        )}
-      </Root.Navigator>
-    </NavigationContainer>
+    <LanguageProvider>
+      <NavigationContainer
+        ref={navigationRef}
+        theme={theme}
+        onReady={() => {
+          setNavigationReady(true);
+          trackScreen();
+        }}
+        onStateChange={trackScreen}
+      >
+        <MobileLifecycle
+          navigationReady={navigationReady}
+          onOpenNotification={openPushNotification}
+        />
+        {auth ? <MobileAnalyticsConsent /> : null}
+        <Root.Navigator
+          screenOptions={{ headerShown: false, animation: "fade" }}
+        >
+          {auth ? (
+            <>
+              <Root.Screen name="App" component={DrawerNav} />
+              <Root.Screen name="WorkspacePage" component={WorkspacePage} />
+            </>
+          ) : (
+            <Root.Screen name="Login" component={FigmaLogin} />
+          )}
+        </Root.Navigator>
+      </NavigationContainer>
+    </LanguageProvider>
   );
 }
 const n = StyleSheet.create({

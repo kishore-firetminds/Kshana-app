@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useWorkspaceLanguage } from "./Language";
 import { ui } from "./figmaTheme";
 import { Text } from "./themedText";
 import { workspaceScript } from "./api/workspaceExport";
@@ -58,6 +59,13 @@ export function WorkspaceScreen({
   title: string;
 }) {
   const focused = useIsFocused();
+  if (isMobilePurchaseUrl(path, new URL(SITE_URL).origin))
+    return (
+      <View style={l.page}>
+        <BrandHeader />
+        <AccessNotice />
+      </View>
+    );
   return focused ? (
     <WorkspaceContent key={path} path={path} title={title} />
   ) : (
@@ -83,6 +91,7 @@ function WorkspaceContent({ path, title }: { path: string; title: string }) {
   const target = useMemo(() => workspaceUrl(SITE_URL, path), [path]);
   const source = useMemo(() => ({ uri: target }), [target]);
   const origin = new URL(SITE_URL).origin;
+  const languageScript = useWorkspaceLanguage(origin);
   const retry = () => {
     setReady(false);
     setError("");
@@ -218,6 +227,7 @@ function WorkspaceContent({ path, title }: { path: string; title: string }) {
             contentInsetAdjustmentBehavior="never"
             webviewDebuggingEnabled={__DEV__}
             injectedJavaScriptBeforeContentLoaded={
+              languageScript +
               workspaceViewportScript(origin) +
               "\n" +
               mobilePurchaseGuardScript(origin) +
@@ -227,6 +237,7 @@ function WorkspaceContent({ path, title }: { path: string; title: string }) {
               workspaceReadinessScript(origin)
             }
             injectedJavaScript={
+              languageScript +
               workspaceViewportScript(origin) +
               "\n" +
               mobilePurchaseGuardScript(origin) +

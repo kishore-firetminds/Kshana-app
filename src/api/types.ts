@@ -15,6 +15,7 @@ export type CurrentUser = {
     currency?: string;
   };
   entitlements?: {
+    aiAgentsEnabled?: boolean;
     planName: string;
     billingStatus: string;
     canMutate: boolean;
@@ -37,7 +38,44 @@ export type Contact = {
   email?: string | null;
   profilePhotoUrl?: string | null;
 };
+export type ProductCard = {
+  title: string;
+  description?: string;
+  imageUrl?: string;
+  amount?: number;
+  currency?: string;
+  productId?: string;
+};
+export type CommerceCard = ProductCard & {
+  kind: "CATALOG" | "PRODUCT" | "CHECKOUT";
+  orderId?: string;
+  products?: ProductCard[];
+};
+export type ChannelAccess = {
+  channels: Record<
+    string,
+    {
+      canRead: boolean;
+      canReply: boolean;
+      accountIds: string[] | null;
+      replyAccountIds?: string[] | null;
+    }
+  >;
+};
 export type Message = {
+  commerce?: CommerceCard | null;
+  forwardedFrom?: { id?: string } | null;
+  whatsapp?: {
+    templatePreview?: string | null;
+    templatePresentation?: {
+      header?: string;
+      body?: string;
+      footer?: string;
+      actions?: { label: string; type: string }[];
+    };
+  } | null;
+
+  sentAt?: string | null;
   externalMessageId?: string | null;
   reaction?: { emoji: string; messageId?: string } | null;
   id: string;
@@ -68,6 +106,7 @@ export type Message = {
 export type Conversation = {
   id: string;
   channelType: string;
+  channelAccountId?: string | null;
   status: string;
   priority?: string | null;
   contact?: Contact | null;
@@ -115,6 +154,9 @@ export type Dashboard = {
   responseQueue: Conversation[];
 };
 export type Template = {
+  footerText?: string | null;
+  headerType?: string | null;
+  samplePayload?: Record<string, unknown> | null;
   id: string;
   name: string;
   status: string;
